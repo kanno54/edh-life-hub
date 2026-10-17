@@ -4,17 +4,43 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>EDH Life Hub - 子機コントローラー</title>
+  <!-- PWA & Mobile Support -->
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#000000">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="EDH Hub">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192x192.png">
+  <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
   <link rel="stylesheet" href="css/style.css">
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js')
+          .then((reg) => console.log('SW registered:', reg.scope))
+          .catch((err) => console.error('SW reg failed:', err));
+      });
+    }
+  </script>
 </head>
-<body>
+<body class="oled-theme">
   <div class="client-container">
-    <div style="display: flex; justify-content: space-between; align-items: center; width: 100%; position: relative;">
-      <div>
-        <h1 style="font-size: 1.8rem; margin-bottom: 0;">EDH Life Hub</h1>
+    <div style="display: flex; justify-content: space-between; align-items: center; width: 100%; position: relative; gap: 0.5rem; flex-wrap: wrap;">
+      <div class="brand-header">
+        <img src="icons/icon.svg" alt="EDH Life Hub Logo" class="app-logo" style="width: 36px; height: 36px;">
+        <h1 style="font-size: 1.6rem; margin-bottom: 0;">EDH Life Hub</h1>
       </div>
-      <div class="connection-status" style="position: static;">
-        <span class="status-dot" id="statusDot"></span>
-        <span id="statusText">接続中...</span>
+      <div style="display: flex; align-items: center; gap: 0.5rem;">
+        <!-- 画面スリープ防止 (Wake Lock) トグル -->
+        <button id="wakeLockBtn" class="wakelock-toggle-btn" onclick="toggleWakeLock()" title="画面のスリープ（消灯）を防止します">
+          <span class="wakelock-dot"></span>
+          <span id="wakeLockText">常時点灯 OFF</span>
+        </button>
+        <div class="connection-status" style="position: static;">
+          <span class="status-dot" id="statusDot"></span>
+          <span id="statusText">接続中...</span>
+        </div>
       </div>
     </div>
 
@@ -36,7 +62,7 @@
       <input type="text" id="nameInput" class="input-name" placeholder="プレイヤー名を入力" onchange="sendNameUpdate()" onkeyup="if(event.key === 'Enter') this.blur()">
 
       <!-- 統率者カード設定 -->
-      <div style="width: 100%; margin-bottom: 1.5rem;">
+      <div style="width: 100%; margin-bottom: 1rem;">
         <div style="font-size: 0.85rem; font-weight: 700; color: var(--text-muted); margin-bottom: 0.5rem; text-align: left; display: flex; justify-content: space-between; align-items: center;">
           <span>⚔️ 統率者カード</span>
           <span id="searchStatus" style="font-size: 0.75rem; color: var(--accent-cyan);"></span>
@@ -56,6 +82,22 @@
             <span id="clientCmdName" class="commander-badge-name"></span>
           </div>
           <button class="btn-clear-commander" onclick="clearCommander()">登録解除</button>
+        </div>
+      </div>
+
+      <!-- 統率者税カウンター (キャスト/死亡回数) -->
+      <div class="commander-tax-panel">
+        <div class="tax-label-group">
+          <span class="tax-title">
+            <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+            統率者税 (キャスト/死亡)
+          </span>
+          <span id="taxCostBadge" class="tax-cost-badge zero">追加コスト: +0 マナ</span>
+        </div>
+        <div class="tax-controls">
+          <button class="btn-small-pad" onclick="changeCommanderTax(-1)" style="color: var(--accent-rose);" title="税を1回減らす">-</button>
+          <span class="tax-val-display" id="taxValDisplay">0</span>
+          <button class="btn-small-pad" onclick="changeCommanderTax(1)" style="color: var(--accent-amber);" title="税を1回増やす">+</button>
         </div>
       </div>
 
@@ -125,9 +167,17 @@
   </div>
 
   <script>
-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const wsUrl = `${protocol}//${window.location.host}`;
-    const ws = new WebSocket(wsUrl);
+    // ルームIDの保存（URLパラメータ ?room=xxx または default）
+    const urlParams = new URLSearchParams(window.location.search);
+    const currentRoomId = urlParams.get('room') || 'default';
+    const STORAGE_ROOM_KEY = 'edh_hub_room_id';
+    const STORAGE_PLAYER_KEY = `edh_hub_player_id_${currentRoomId}`;
+
+    try {
+      localStorage.setItem(STORAGE_ROOM_KEY, currentRoomId);
+    } catch (e) {
+      console.warn('localStorageアクセス不可:', e);
+    }
 
     const statusDot = document.getElementById('statusDot');
     const statusText = document.getElementById('statusText');
@@ -139,6 +189,9 @@
     const lifeDisplay = document.getElementById('lifeDisplay');
     const poisonDisplay = document.getElementById('poisonDisplay');
     const commanderDamagePanel = document.getElementById('commanderDamagePanel');
+
+    const taxValDisplay = document.getElementById('taxValDisplay');
+    const taxCostBadge = document.getElementById('taxCostBadge');
 
     const commanderInput = document.getElementById('commanderInput');
     const searchStatus = document.getElementById('searchStatus');
@@ -155,6 +208,12 @@
     const searchResultModalBackdrop = document.getElementById('searchResultModalBackdrop');
     const searchResultGrid = document.getElementById('searchResultGrid');
 
+    let ws = null;
+    let reconnectTimer = null;
+    let reconnectAttempts = 0;
+    const BASE_RECONNECT_DELAY = 1000;
+    const MAX_RECONNECT_DELAY = 10000;
+
     let selectedPlayerId = null;
     let currentCandidates = [];
     let gameState = {
@@ -163,25 +222,171 @@
       players: {}
     };
 
-    ws.onopen = () => {
-      statusDot.classList.add('connected');
-      statusText.textContent = 'オンライン';
-    };
+    // ==========================================
+    // 画面スリープ防止 (Screen Wake Lock API) 制御
+    // ==========================================
+    let wakeLock = null;
+    let isWakeLockRequested = false;
 
-    ws.onclose = () => {
-      statusDot.classList.remove('connected');
-      statusText.textContent = 'オフライン';
-      setTimeout(() => { window.location.reload(); }, 3000);
-    };
+    async function requestWakeLock() {
+      if ('wakeLock' in navigator) {
+        try {
+          wakeLock = await navigator.wakeLock.request('screen');
+          wakeLock.addEventListener('release', () => {
+            if (!isWakeLockRequested) {
+              updateWakeLockUI(false);
+            }
+          });
+          updateWakeLockUI(true);
+        } catch (err) {
+          console.warn('Wake Lock request error:', err);
+          updateWakeLockUI(false);
+        }
+      } else {
+        alert('お使いの端末・ブラウザは画面スリープ防止（Wake Lock API）に対応していません。');
+        isWakeLockRequested = false;
+        updateWakeLockUI(false);
+      }
+    }
 
-    ws.onmessage = (event) => {
+    async function releaseWakeLock() {
+      if (wakeLock !== null) {
+        try {
+          await wakeLock.release();
+        } catch (e) {}
+        wakeLock = null;
+      }
+      updateWakeLockUI(false);
+    }
+
+    function toggleWakeLock() {
+      isWakeLockRequested = !isWakeLockRequested;
+      if (isWakeLockRequested) {
+        requestWakeLock();
+      } else {
+        releaseWakeLock();
+      }
+    }
+
+    function updateWakeLockUI(active) {
+      const btn = document.getElementById('wakeLockBtn');
+      const text = document.getElementById('wakeLockText');
+      if (!btn || !text) return;
+
+      if (active) {
+        btn.classList.add('active');
+        text.textContent = '常時点灯 ON';
+      } else {
+        btn.classList.remove('active');
+        text.textContent = '常時点灯 OFF';
+      }
+    }
+
+    // ==========================================
+    // WebSocket 通信 & 自動再接続（指数バックオフ・画面復帰検知）
+    // ==========================================
+    function connectWebSocket() {
+      if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
+        return;
+      }
+
+      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const wsUrl = `${protocol}//${window.location.host}`;
+      ws = new WebSocket(wsUrl);
+
+      ws.onopen = () => {
+        statusDot.classList.add('connected');
+        statusText.textContent = 'オンライン';
+        reconnectAttempts = 0; // 接続成功時にカウンタリセット
+        if (reconnectTimer) {
+          clearTimeout(reconnectTimer);
+          reconnectTimer = null;
+        }
+        // 接続直後に最新状態をリクエスト
+        ws.send(JSON.stringify({ type: 'sync_request' }));
+      };
+
+      ws.onclose = () => {
+        statusDot.classList.remove('connected');
+        statusText.textContent = '再接続中...';
+        scheduleReconnect();
+      };
+
+      ws.onerror = (err) => {
+        console.warn('WebSocketエラー:', err);
+      };
+
+      ws.onmessage = handleWebSocketMessage;
+    }
+
+    function scheduleReconnect() {
+      if (reconnectTimer) return;
+      const delay = Math.min(BASE_RECONNECT_DELAY * Math.pow(1.5, reconnectAttempts), MAX_RECONNECT_DELAY);
+      reconnectAttempts++;
+      reconnectTimer = setTimeout(() => {
+        reconnectTimer = null;
+        connectWebSocket();
+      }, delay);
+    }
+
+    // スマホの画面ロック解除・タブ復帰（visibilitychange / focus / online）検知
+    document.addEventListener('visibilitychange', async () => {
+      if (document.visibilityState === 'visible') {
+        checkConnectionAndSync();
+        // スリープ復帰時にWake Lockが解除されていたら再取得
+        if (isWakeLockRequested && (wakeLock === null || wakeLock.released)) {
+          await requestWakeLock();
+        }
+      }
+    });
+    window.addEventListener('focus', checkConnectionAndSync);
+    window.addEventListener('online', () => {
+      console.log('オンライン復帰を検知しました。接続を再試行します。');
+      checkConnectionAndSync();
+    });
+
+    function checkConnectionAndSync() {
+      if (!ws || ws.readyState !== WebSocket.OPEN) {
+        if (ws && ws.readyState === WebSocket.CONNECTING) {
+          // 接続中のままスタックしている場合はクローズして再試行
+          try { ws.close(); } catch (e) {}
+        }
+        connectWebSocket();
+      } else {
+        ws.send(JSON.stringify({ type: 'sync_request' }));
+      }
+    }
+
+    function updatePlayerTag() {
+      if (!selectedPlayerId) return;
+      const isFirst = (selectedPlayerId === gameState.firstPlayerId);
+      playerTag.className = `current-player-tag tag-${((selectedPlayerId - 1) % 4) + 1}`;
+      playerTag.innerHTML = `${isFirst ? '👑 先攻 / ' : ''}Player ${selectedPlayerId}`;
+    }
+
+    function handleWebSocketMessage(event) {
       const message = JSON.parse(event.data);
 
       if (message.type === 'init') {
         gameState = message.state;
         
-        if (selectedPlayerId && selectedPlayerId > gameState.activePlayerCount) {
+        // localStorageからの自動復帰チェック（未選択時）
+        if (!selectedPlayerId) {
+          try {
+            const savedPlayerId = parseInt(localStorage.getItem(STORAGE_PLAYER_KEY), 10);
+            if (savedPlayerId && savedPlayerId >= 1 && savedPlayerId <= (gameState.activePlayerCount || 4)) {
+              selectPlayer(savedPlayerId, false); // 自動復帰
+            }
+          } catch (e) {}
+        } else if (selectedPlayerId > gameState.activePlayerCount) {
           resetSelection();
+        }
+
+        // リセットや人数変更時、現在選択中のプレイヤー情報（名前・先攻表示・ライフ・税等）を完全に再同期
+        if (selectedPlayerId && gameState.players[selectedPlayerId]) {
+          const currentP = gameState.players[selectedPlayerId];
+          nameInput.value = currentP.name;
+          updatePlayerTag();
         }
 
         renderSelectionGrid();
@@ -194,13 +399,17 @@
           gameState.players[playerId].life = value;
         } else if (field === 'name') {
           gameState.players[playerId].name = value;
-          if (selectedPlayerId && playerId !== selectedPlayerId) {
+          if (selectedPlayerId === playerId) {
+            nameInput.value = value;
+          } else {
             const labelEl = document.getElementById(`cmd-label-${playerId}`);
             if (labelEl) labelEl.textContent = `vs ${value}`;
           }
           renderSelectionGrid();
         } else if (field === 'poison') {
           gameState.players[playerId].poison = value;
+        } else if (field === 'commanderTax') {
+          gameState.players[playerId].commanderTax = value;
         } else if (field === 'commanderInfo') {
           gameState.players[playerId].commanderInfo = value;
         } else if (field === 'commanderDamage') {
@@ -211,7 +420,7 @@
 
         updateUI();
       }
-    };
+    }
 
     function renderSelectionGrid() {
       selectorGrid.innerHTML = '';
@@ -232,12 +441,15 @@
       }
     }
 
-    function selectPlayer(id) {
+    function selectPlayer(id, saveStorage = true) {
       selectedPlayerId = id;
+      if (saveStorage) {
+        try {
+          localStorage.setItem(STORAGE_PLAYER_KEY, id);
+        } catch (e) {}
+      }
       
-      const isFirst = (id === gameState.firstPlayerId);
-      playerTag.className = `current-player-tag tag-${((id - 1) % 4) + 1}`;
-      playerTag.innerHTML = `${isFirst ? '👑 先攻 / ' : ''}Player ${id}`;
+      updatePlayerTag();
 
       selectionScreen.style.display = 'none';
       controllerScreen.style.display = 'flex';
@@ -252,15 +464,21 @@
 
     function resetSelection() {
       selectedPlayerId = null;
+      try {
+        localStorage.removeItem(STORAGE_PLAYER_KEY);
+      } catch (e) {}
+
       selectionScreen.style.display = 'block';
       controllerScreen.style.display = 'none';
       
       const content = document.getElementById('accordionContent');
       const header = document.getElementById('accordionHeader');
       const arrow = document.getElementById('accordionArrow');
-      content.classList.remove('open');
-      header.classList.remove('active');
-      arrow.style.transform = '';
+      if (content) content.classList.remove('open');
+      if (header) header.classList.remove('active');
+      if (arrow) arrow.style.transform = '';
+
+      renderSelectionGrid();
     }
 
     function sendNameUpdate() {
@@ -289,6 +507,29 @@
       sendUpdate('poison', newPoison);
     }
 
+    function changeCommanderTax(amount) {
+      if (!selectedPlayerId || !gameState.players[selectedPlayerId]) return;
+      const currentTax = gameState.players[selectedPlayerId].commanderTax || 0;
+      const newTax = Math.max(0, currentTax + amount);
+
+      gameState.players[selectedPlayerId].commanderTax = newTax;
+      updateCommanderTaxClientUI(newTax);
+      sendUpdate('commanderTax', newTax);
+    }
+
+    function updateCommanderTaxClientUI(tax) {
+      if (!taxValDisplay || !taxCostBadge) return;
+      taxValDisplay.textContent = tax;
+      const extraMana = tax * 2;
+      if (extraMana > 0) {
+        taxCostBadge.textContent = `追加コスト: +${extraMana} マナ`;
+        taxCostBadge.className = 'tax-cost-badge';
+      } else {
+        taxCostBadge.textContent = `追加コスト: +0 マナ`;
+        taxCostBadge.className = 'tax-cost-badge zero';
+      }
+    }
+
     function changeCommanderDamage(subPlayerId, amount) {
       if (!selectedPlayerId || !gameState.players[selectedPlayerId]) return;
       const currentDmg = gameState.players[selectedPlayerId].commanderDamage[subPlayerId] || 0;
@@ -310,7 +551,7 @@
     }
 
     function sendUpdate(field, value, subPlayerId = null) {
-      if (ws.readyState === WebSocket.OPEN) {
+      if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({
           type: 'update',
           playerId: selectedPlayerId,
@@ -327,6 +568,7 @@
       const p = gameState.players[selectedPlayerId];
       lifeDisplay.textContent = p.life;
       poisonDisplay.textContent = p.poison;
+      updateCommanderTaxClientUI(p.commanderTax || 0);
 
       // 統率者情報の表示更新
       if (p.commanderInfo && p.commanderInfo.name) {
@@ -580,6 +822,9 @@
         arrow.style.transform = '';
       }
     }
+
+    // 初回起動
+    connectWebSocket();
   </script>
 </body>
 </html>

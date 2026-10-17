@@ -4,11 +4,32 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>EDH Life Hub - エントランス</title>
+  <!-- PWA & Mobile Support -->
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#0f172a">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="EDH Hub">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192x192.png">
+  <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
   <link rel="stylesheet" href="css/style.css">
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js')
+          .then((reg) => console.log('SW registered:', reg.scope))
+          .catch((err) => console.error('SW reg failed:', err));
+      });
+    }
+  </script>
 </head>
 <body>
   <div class="card">
-    <h1>EDH Life Hub</h1>
+    <div class="brand-header" style="justify-content: center; margin-bottom: 0.5rem;">
+      <img src="icons/icon.svg" alt="EDH Life Hub Logo" class="app-logo">
+      <h1 style="margin-bottom: 0;">EDH Life Hub</h1>
+    </div>
     <p>統率者戦（EDH）用リアルタイム・ライフカウンタープロトタイプ</p>
     <div class="grid-2">
       <a href="host.html" class="btn btn-primary">

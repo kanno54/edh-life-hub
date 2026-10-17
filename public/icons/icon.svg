@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="100%" height="100%">
+  <defs>
+    <!-- 背景グラデーション -->
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1e293b"/>
+      <stop offset="100%" stop-color="#0f172a"/>
+    </linearGradient>
+
+    <!-- 盾・アクセントのグラデーション -->
+    <linearGradient id="accentGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#6366f1"/>
+      <stop offset="50%" stop-color="#8b5cf6"/>
+      <stop offset="100%" stop-color="#ec4899"/>
+    </linearGradient>
+
+    <!-- 発光グローフィルター -->
+    <filter id="glow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="12" result="blur" />
+      <feComposite in="SourceGraphic" in2="blur" operator="over" />
+    </filter>
+  </defs>
+
+  <!-- 背景 (Squircle / 角丸長方形) -->
+  <rect x="16" y="16" width="480" height="480" rx="108" fill="url(#bgGrad)"/>
+  <rect x="16" y="16" width="480" height="480" rx="108" fill="none" stroke="url(#accentGrad)" stroke-width="6" opacity="0.4"/>
+
+  <!-- 背景装飾円 -->
+  <circle cx="256" cy="256" r="180" fill="none" stroke="url(#accentGrad)" stroke-width="2" stroke-dasharray="8 8" opacity="0.3"/>
+
+  <!-- 盾モチーフ -->
+  <path d="M 256 96 C 330 96 380 120 380 120 V 260 C 380 350 256 416 256 416 C 256 416 132 350 132 260 V 120 C 132 120 182 96 256 96 Z"
+        fill="url(#accentGrad)"
+        filter="url(#glow)"/>
+
+  <!-- 盾の枠線 -->
+  <path d="M 256 108 C 320 108 366 128 366 128 V 256 C 366 336 256 396 256 396 C 256 396 146 336 146 256 V 128 C 146 128 192 108 256 108 Z"
+        fill="#0f172a"
+        opacity="0.9"/>
+
+  <!-- ハート & ライフカウンターモチーフ -->
+  <g stroke="url(#accentGrad)" stroke-width="12" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M 256 310 Q 220 270 196 240 C 172 210 180 170 216 170 C 238 170 250 184 256 195 C 262 184 274 170 296 170 C 332 170 340 210 316 240 Q 292 270 256 310 Z"
+          fill="url(#accentGrad)"/>
+  </g>
+
+  <!-- ライフ初期値 40 を思わせる星・輝き装飾 -->
+  <path d="M 256 135 L 261 147 L 273 149 L 264 157 L 266 170 L 256 163 L 246 170 L 248 157 L 239 149 L 251 147 Z" fill="#f43f5e"/>
+</svg>

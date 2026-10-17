@@ -10,7 +10,7 @@ app.use(express.static(path.join(__dirname, 'public')));
 const server = http.createServer(app);
 const wss = new WebSocket.Server({ server });
 
-function createInitialState(count = 4) {
+function createInitialState(count = 4, existingPlayers = null) {
   const players = {};
   for (let i = 1; i <= count; i++) {
     const commanderDamage = {};
@@ -19,12 +19,15 @@ function createInitialState(count = 4) {
         commanderDamage[j] = 0;
       }
     }
+
+    const prevPlayer = existingPlayers && existingPlayers[i];
     players[i] = {
-      name: `Player ${i}`,
+      name: (prevPlayer && prevPlayer.name) ? prevPlayer.name : `Player ${i}`,
       life: 40,
       poison: 0,
+      commanderTax: 0,
       commanderDamage,
-      commanderInfo: null
+      commanderInfo: (prevPlayer && prevPlayer.commanderInfo) ? prevPlayer.commanderInfo : null
     };
   }
 
@@ -52,8 +55,15 @@ wss.on('connection', (ws) => {
     try {
       const data = JSON.parse(message);
       
-      if (data.type === 'update') {
-        const { playerId, field, value, subPlayerId } = data;
+      if (data.type === 'sync_request') {
+        // クライアントからの画面復帰時などの最新状態同期リクエスト
+        ws.send(JSON.stringify({
+          type: 'init',
+          state: gameState
+        }));
+      }
+      else if (data.type === 'update') {
+        const { playerId, field, value, subPlayerId, source } = data;
         
         if (gameState.players && gameState.players[playerId] !== undefined) {
           if (field === 'life') {
@@ -62,6 +72,8 @@ wss.on('connection', (ws) => {
             gameState.players[playerId].name = value;
           } else if (field === 'poison') {
             gameState.players[playerId].poison = value;
+          } else if (field === 'commanderTax') {
+            gameState.players[playerId].commanderTax = Math.max(0, parseInt(value, 10) || 0);
           } else if (field === 'commanderInfo') {
             gameState.players[playerId].commanderInfo = value;
           } else if (field === 'commanderDamage') {
@@ -70,27 +82,36 @@ wss.on('connection', (ws) => {
             }
           }
 
+          let broadcastValue = value;
+          if (field === 'commanderDamage') {
+            broadcastValue = gameState.players[playerId].commanderDamage[subPlayerId];
+          } else if (gameState.players[playerId][field] !== undefined) {
+            broadcastValue = gameState.players[playerId][field];
+          }
+
           broadcast(JSON.stringify({
             type: 'update',
             playerId,
             field,
-            value,
-            subPlayerId
+            value: broadcastValue,
+            subPlayerId,
+            source: source || 'client'
           }));
         }
       } 
       else if (data.type === 'reset') {
-        // リセット時、先攻プレイヤーをランダムで再選出
-        gameState = createInitialState(gameState.activePlayerCount);
+        // リセット時: ライフ(40)、毒(0)、統率者ダメージ(0)、統率者税(0)のみ初期化し、
+        // プレイヤー名と選択した統率者は維持。先攻プレイヤーはランダム再選出。
+        gameState = createInitialState(gameState.activePlayerCount, gameState.players);
         broadcast(JSON.stringify({
           type: 'init',
           state: gameState
         }));
-        console.log(`ゲームがリセットされました。（参加人数: ${gameState.activePlayerCount}人, 先攻: Player ${gameState.firstPlayerId}）`);
+        console.log(`ゲームがリセットされました。（参加人数: ${gameState.activePlayerCount}人, プレイヤー名・統率者維持, 先攻: Player ${gameState.firstPlayerId}）`);
       }
       else if (data.type === 'set_player_count') {
         const count = Math.max(2, Math.min(6, parseInt(data.count, 10) || 4));
-        gameState = createInitialState(count);
+        gameState = createInitialState(count, gameState.players);
         broadcast(JSON.stringify({
           type: 'init',
           state: gameState
