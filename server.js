@@ -99,6 +99,54 @@ wss.on('connection', (ws) => {
           }));
         }
       } 
+      else if (data.type === 'bulk_damage') {
+        const amount = parseInt(data.amount, 10);
+        const targetType = data.targetType === 'all' ? 'all' : 'opponents';
+        const sourcePlayerId = data.sourcePlayerId ? parseInt(data.sourcePlayerId, 10) : null;
+        const source = data.source === 'host' ? 'host' : 'client';
+
+        if (!Number.isFinite(amount) || amount <= 0) {
+          return;
+        }
+        if (targetType === 'opponents' && (!sourcePlayerId || !gameState.players[sourcePlayerId])) {
+          return;
+        }
+
+        const count = gameState.activePlayerCount || 4;
+        const affectedPlayerIds = [];
+        const changes = {};
+
+        for (let i = 1; i <= count; i++) {
+          const p = gameState.players[i];
+          if (!p) continue;
+          if (targetType === 'opponents' && i === sourcePlayerId) continue;
+
+          const oldLife = p.life;
+          const newLife = Math.max(0, oldLife - amount);
+          p.life = newLife;
+          affectedPlayerIds.push(i);
+          changes[i] = { oldLife, newLife };
+        }
+
+        const actorName = (sourcePlayerId && gameState.players[sourcePlayerId])
+          ? gameState.players[sourcePlayerId].name
+          : 'ホスト';
+
+        broadcast(JSON.stringify({
+          type: 'bulk_damage',
+          amount,
+          targetType,
+          sourcePlayerId,
+          source,
+          actorName,
+          affectedPlayerIds,
+          changes,
+          state: gameState
+        }));
+
+        const targetDesc = targetType === 'all' ? '全員' : '各対戦相手';
+        console.log(`全体ダメージ: ${actorName} が ${targetDesc} に ${amount}点 ダメージ（対象ID: ${affectedPlayerIds.join(', ')}）`);
+      }
       else if (data.type === 'reset') {
         // リセット時: ライフ(40)、毒(0)、統率者ダメージ(0)、統率者税(0)のみ初期化し、
         // プレイヤー名と選択した統率者は維持。先攻プレイヤーはランダム再選出。

@@ -1620,6 +1620,496 @@ body.oled-theme .search-result-item {
   padding: 0.65rem 1rem;
 }
 
+/* ==========================================================================
+   全体ダメージ（一括ライフロス）UI スタイル（子機・ホスト共通 / OLED対応）
+   ========================================================================== */
+
+/* 子機トリガーボタン */
+.btn-bulk-damage-trigger {
+  width: 100%;
+  margin-bottom: 1.5rem;
+  padding: 1rem 1.25rem;
+  border-radius: 18px;
+  border: 1px solid hsla(20, 95%, 55%, 0.45);
+  background: linear-gradient(135deg, hsla(340, 85%, 52%, 0.22) 0%, hsla(28, 95%, 52%, 0.22) 100%);
+  color: var(--text-main);
+  font-family: var(--font-sans);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.2rem;
+  transition: var(--transition-smooth);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.btn-bulk-damage-trigger:hover {
+  border-color: hsla(28, 95%, 60%, 0.85);
+  background: linear-gradient(135deg, hsla(340, 85%, 52%, 0.32) 0%, hsla(28, 95%, 52%, 0.32) 100%);
+  transform: translateY(-2px);
+  box-shadow: 0 6px 20px hsla(340, 90%, 55%, 0.25);
+}
+
+.btn-bulk-damage-trigger:active {
+  transform: scale(0.97);
+}
+
+.bulk-trigger-main {
+  font-size: 1.15rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
+.bulk-trigger-sub {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+/* ホスト上部ツールバーボタン */
+.btn-bulk-toolbar {
+  width: auto;
+  padding: 0.4rem 0.9rem;
+  font-size: 0.85rem;
+  border-radius: 10px;
+  background: linear-gradient(135deg, hsl(28, 92%, 52%) 0%, hsl(345, 85%, 52%) 100%);
+  color: #ffffff;
+  box-shadow: 0 4px 14px hsla(20, 90%, 52%, 0.35);
+}
+
+.btn-bulk-toolbar:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 20px hsla(20, 90%, 52%, 0.55);
+}
+
+.btn-bulk-toolbar:active {
+  transform: translateY(1px);
+}
+
+/* モーダル / ドロワー バックドロップ */
+.bulk-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  background: rgba(0, 0, 0, 0.78);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  z-index: 1200;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+}
+
+.bulk-modal-backdrop.active {
+  display: flex;
+}
+
+.bulk-modal-sheet {
+  width: 100%;
+  max-width: 460px;
+  max-height: 90vh;
+  overflow-y: auto;
+  background: hsl(223, 47%, 10%);
+  border: 1px solid var(--bg-card-border);
+  border-radius: 24px;
+  padding: 1.5rem;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.7);
+  display: flex;
+  flex-direction: column;
+  gap: 1.15rem;
+  animation: hostModalPop 0.25s cubic-bezier(0.34, 1.4, 0.64, 1);
+}
+
+.bulk-modal-sheet.bulk-modal-host {
+  max-width: 520px;
+}
+
+/* モバイルではボトムドロワー風に表示 */
+@media (max-width: 540px) {
+  .bulk-modal-backdrop {
+    align-items: flex-end;
+    padding: 0;
+  }
+
+  .bulk-modal-sheet {
+    max-width: 100%;
+    border-radius: 24px 24px 0 0;
+    border-bottom: none;
+    padding: 1.35rem 1.25rem 1.75rem;
+    animation: bulkSheetSlideUp 0.25s ease-out;
+  }
+}
+
+@keyframes bulkSheetSlideUp {
+  from { transform: translateY(100%); opacity: 0.7; }
+  to { transform: translateY(0); opacity: 1; }
+}
+
+.bulk-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--bg-card-border);
+  padding-bottom: 0.85rem;
+}
+
+.bulk-modal-title {
+  font-size: 1.2rem;
+  font-weight: 800;
+  color: var(--text-main);
+}
+
+.bulk-modal-close {
+  background: hsla(223, 47%, 20%, 0.6);
+  border: 1px solid var(--bg-card-border);
+  color: var(--text-main);
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  font-size: 1.3rem;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: var(--transition-smooth);
+}
+
+.bulk-modal-close:hover {
+  background: var(--accent-rose);
+  border-color: var(--accent-rose);
+}
+
+.bulk-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.bulk-section-label {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  text-align: left;
+}
+
+/* 対象選択トグル */
+.bulk-target-toggle {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+  background: hsla(223, 47%, 16%, 0.6);
+  padding: 0.35rem;
+  border-radius: 16px;
+  border: 1px solid var(--bg-card-border);
+}
+
+.bulk-toggle-btn {
+  padding: 0.75rem 0.5rem;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: var(--font-sans);
+  font-size: 0.9rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: var(--transition-smooth);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.1rem;
+  line-height: 1.25;
+}
+
+.bulk-toggle-sub {
+  font-size: 0.72rem;
+  font-weight: 600;
+  opacity: 0.85;
+}
+
+.bulk-toggle-btn.active {
+  background: linear-gradient(135deg, hsla(340, 85%, 52%, 0.28) 0%, hsla(28, 95%, 52%, 0.28) 100%);
+  border-color: hsla(28, 95%, 58%, 0.85);
+  color: #ffffff;
+  box-shadow: 0 4px 14px hsla(20, 90%, 50%, 0.25);
+}
+
+/* ホスト用 除外プレイヤー選択チップ */
+.bulk-player-select-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 0.5rem;
+}
+
+@media (min-width: 480px) {
+  .bulk-player-select-grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
+.bulk-player-chip {
+  padding: 0.55rem 0.75rem;
+  border-radius: 12px;
+  border: 1px solid var(--bg-card-border);
+  background: hsla(223, 47%, 18%, 0.55);
+  color: var(--text-muted);
+  font-family: var(--font-sans);
+  font-size: 0.85rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: var(--transition-smooth);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bulk-player-chip:hover {
+  border-color: var(--accent-cyan);
+  color: var(--text-main);
+}
+
+.bulk-player-chip.active {
+  background: hsla(190, 90%, 50%, 0.2);
+  border-color: var(--accent-cyan);
+  color: var(--accent-cyan);
+  box-shadow: 0 0 12px hsla(190, 90%, 50%, 0.25);
+}
+
+/* クイックダメージボタン */
+.bulk-quick-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.5rem;
+}
+
+.bulk-quick-btn {
+  padding: 0.75rem 0.4rem;
+  border-radius: 12px;
+  border: 1px solid var(--bg-card-border);
+  background: hsla(223, 47%, 18%, 0.6);
+  color: var(--text-main);
+  font-family: var(--font-sans);
+  font-size: 1.15rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: var(--transition-smooth);
+  font-feature-settings: "tnum";
+}
+
+.bulk-quick-btn:hover {
+  border-color: var(--accent-rose);
+}
+
+.bulk-quick-btn.active {
+  background: hsla(340, 90%, 58%, 0.25);
+  border-color: var(--accent-rose);
+  color: #ffffff;
+  box-shadow: 0 0 14px hsla(340, 90%, 58%, 0.35);
+}
+
+/* ダメージ量 +/- ステッパー */
+.bulk-stepper {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  background: hsla(223, 47%, 16%, 0.5);
+  border: 1px solid var(--bg-card-border);
+  border-radius: 16px;
+  padding: 0.5rem 0.75rem;
+}
+
+.bulk-stepper-btn {
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  border: 1px solid var(--bg-card-border);
+  background: hsla(223, 47%, 22%, 0.75);
+  color: var(--text-main);
+  font-size: 1.6rem;
+  font-weight: 800;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: var(--transition-smooth);
+  user-select: none;
+}
+
+.bulk-stepper-btn:hover {
+  border-color: var(--accent-rose);
+  background: hsla(340, 90%, 60%, 0.2);
+}
+
+.bulk-stepper-btn:active {
+  transform: scale(0.93);
+}
+
+.bulk-stepper-val-wrap {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 0.2rem;
+  font-feature-settings: "tnum";
+}
+
+.bulk-stepper-sign {
+  font-size: 1.6rem;
+  font-weight: 800;
+  color: var(--accent-rose);
+}
+
+.bulk-stepper-val {
+  font-size: 2.3rem;
+  font-weight: 800;
+  color: var(--accent-rose);
+  min-width: 2.2ch;
+  text-align: center;
+}
+
+.bulk-stepper-unit {
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+/* 確認テキストボックス */
+.bulk-confirm-box {
+  background: hsla(340, 75%, 45%, 0.12);
+  border: 1px solid hsla(340, 90%, 60%, 0.35);
+  border-radius: 16px;
+  padding: 0.9rem 1rem;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.bulk-confirm-summary {
+  font-size: 0.95rem;
+  line-height: 1.45;
+  color: var(--text-main);
+}
+
+.bulk-confirm-dmg {
+  color: var(--accent-rose);
+  font-size: 1.05rem;
+}
+
+.bulk-confirm-targets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.bulk-target-chip {
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 0.25rem 0.6rem;
+  border-radius: 999px;
+  background: hsla(223, 47%, 18%, 0.75);
+  border: 1px solid var(--bg-card-border);
+  color: var(--text-main);
+  font-feature-settings: "tnum";
+}
+
+/* モーダル下部アクション */
+.bulk-modal-actions {
+  display: grid;
+  grid-template-columns: 1fr 1.5fr;
+  gap: 0.65rem;
+  margin-top: 0.25rem;
+}
+
+.btn-bulk-apply {
+  background: linear-gradient(135deg, hsl(345, 90%, 54%) 0%, hsl(22, 95%, 52%) 100%);
+  color: #ffffff;
+  font-weight: 800;
+  box-shadow: 0 4px 16px hsla(345, 90%, 54%, 0.4);
+}
+
+.btn-bulk-apply:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 22px hsla(345, 90%, 54%, 0.6);
+}
+
+.btn-bulk-apply:active {
+  transform: translateY(1px);
+}
+
+/* ホスト履歴ログ: 全体ダメージ強調行 */
+.log-item.log-item-bulk {
+  background: hsla(340, 80%, 45%, 0.14);
+  border-left: 3px solid var(--accent-rose);
+  align-items: center;
+}
+
+.log-bulk-tag {
+  font-weight: 700;
+  color: var(--accent-amber);
+  white-space: nowrap;
+}
+
+.log-bulk-text {
+  color: var(--text-main);
+  font-weight: 600;
+  flex-grow: 1;
+  margin-left: 1rem;
+}
+
+.log-bulk-time {
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  margin-left: 1rem;
+  white-space: nowrap;
+}
+
+/* OLED省電力テーマ対応（子機） */
+body.oled-theme .btn-bulk-damage-trigger {
+  background: #12090b !important;
+  border-color: hsla(20, 95%, 55%, 0.55) !important;
+  box-shadow: none !important;
+}
+
+body.oled-theme .bulk-modal-sheet {
+  background: #080808 !important;
+  border-color: #222222 !important;
+  box-shadow: none !important;
+}
+
+body.oled-theme .bulk-target-toggle,
+body.oled-theme .bulk-stepper {
+  background: #0f0f0f !important;
+  border-color: #222222 !important;
+}
+
+body.oled-theme .bulk-quick-btn,
+body.oled-theme .bulk-stepper-btn,
+body.oled-theme .bulk-modal-close,
+body.oled-theme .bulk-target-chip {
+  background: #121212 !important;
+  border-color: #262626 !important;
+}
+
+body.oled-theme .bulk-toggle-btn.active,
+body.oled-theme .bulk-quick-btn.active {
+  background: hsla(340, 85%, 45%, 0.3) !important;
+  border-color: var(--accent-rose) !important;
+  box-shadow: none !important;
+}
+
+body.oled-theme .bulk-confirm-box {
+  background: #14090c !important;
+  border-color: hsla(340, 85%, 55%, 0.45) !important;
+}
+
+
 
 
 

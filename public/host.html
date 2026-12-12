@@ -48,6 +48,10 @@
           </select>
         </label>
 
+        <button type="button" class="btn btn-bulk-toolbar" onclick="openHostBulkDamageModal()">
+          💥 全体ライフ操作
+        </button>
+
         <button class="btn btn-danger" onclick="triggerReset()" style="width: auto; padding: 0.4rem 0.9rem; font-size: 0.85rem; border-radius: 10px;">
           ゲームリセット
         </button>
@@ -81,6 +85,67 @@
     
     <div style="text-align: center; margin-top: 1rem;">
       <a href="index.html" class="btn btn-secondary" style="width: auto; padding: 0.75rem 1.5rem;">エントランスに戻る</a>
+    </div>
+  </div>
+
+  <!-- 全体ライフ操作モーダル（ホスト用） -->
+  <div id="hostBulkDamageModalBackdrop" class="bulk-modal-backdrop" onclick="closeHostBulkDamageModal(event)">
+    <div class="bulk-modal-sheet bulk-modal-host" onclick="event.stopPropagation()">
+      <div class="bulk-modal-header">
+        <div class="bulk-modal-title">💥 全体ライフ操作（一括ダメージ）</div>
+        <button type="button" class="bulk-modal-close" onclick="closeHostBulkDamageModal()">&times;</button>
+      </div>
+
+      <!-- 対象選択トグル -->
+      <div class="bulk-section">
+        <div class="bulk-section-label">対象範囲</div>
+        <div class="bulk-target-toggle" role="group" aria-label="対象範囲の選択">
+          <button type="button" id="hostTargetAllBtn" class="bulk-toggle-btn active" onclick="setHostBulkTarget('all')">
+            🔥 テーブル全員
+          </button>
+          <button type="button" id="hostTargetOpponentsBtn" class="bulk-toggle-btn" onclick="setHostBulkTarget('opponents')">
+            ⚔️ 指定プレイヤー以外<span class="bulk-toggle-sub">（各対戦相手）</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 除外するプレイヤー選択（指定プレイヤー以外モード時） -->
+      <div class="bulk-section" id="hostBulkExcludeSection" style="display: none;">
+        <div class="bulk-section-label">除外するプレイヤー（この人以外にダメージ）</div>
+        <div id="hostBulkPlayerChips" class="bulk-player-select-grid"></div>
+      </div>
+
+      <!-- ダメージ量設定 -->
+      <div class="bulk-section">
+        <div class="bulk-section-label">ダメージ量</div>
+        <div class="bulk-quick-grid">
+          <button type="button" class="bulk-quick-btn active" data-amount="1" onclick="setHostBulkAmount(1)">1</button>
+          <button type="button" class="bulk-quick-btn" data-amount="2" onclick="setHostBulkAmount(2)">2</button>
+          <button type="button" class="bulk-quick-btn" data-amount="3" onclick="setHostBulkAmount(3)">3</button>
+          <button type="button" class="bulk-quick-btn" data-amount="5" onclick="setHostBulkAmount(5)">5</button>
+        </div>
+        <div class="bulk-stepper">
+          <button type="button" class="bulk-stepper-btn" onclick="adjustHostBulkAmount(-1)" aria-label="ダメージを1減らす">-</button>
+          <div class="bulk-stepper-val-wrap">
+            <span class="bulk-stepper-sign">-</span>
+            <span id="hostBulkAmountVal" class="bulk-stepper-val">1</span>
+            <span class="bulk-stepper-unit">点</span>
+          </div>
+          <button type="button" class="bulk-stepper-btn" onclick="adjustHostBulkAmount(1)" aria-label="ダメージを1増やす">+</button>
+        </div>
+      </div>
+
+      <!-- 確認テキスト -->
+      <div class="bulk-confirm-box">
+        <div class="bulk-confirm-summary" id="hostBulkConfirmSummary"></div>
+        <div class="bulk-confirm-targets" id="hostBulkConfirmTargets"></div>
+      </div>
+
+      <!-- アクションボタン -->
+      <div class="bulk-modal-actions">
+        <button type="button" class="btn btn-secondary" onclick="closeHostBulkDamageModal()">キャンセル</button>
+        <button type="button" id="hostBulkApplyBtn" class="btn btn-bulk-apply" onclick="applyHostBulkDamage()">適用（-1点）</button>
+      </div>
     </div>
   </div>
 
@@ -282,6 +347,40 @@
             closePlayerDetailModal();
           }
         }
+        refreshHostBulkModalIfOpen();
+      } else if (message.type === 'bulk_damage') {
+        const { amount, targetType, sourcePlayerId, source, actorName, affectedPlayerIds, changes, state } = message;
+        const formattedTime = new Date().toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+
+        if (state) {
+          gameState = state;
+        }
+
+        if (Array.isArray(affectedPlayerIds)) {
+          affectedPlayerIds.forEach((pid) => {
+            const p = gameState.players[pid];
+            if (!p) return;
+            const change = changes && changes[pid];
+            const oldLife = change ? change.oldLife : p.life;
+            const newLife = change ? change.newLife : p.life;
+            p.life = newLife;
+            updateLifeUI(pid, oldLife, newLife);
+            checkDefeat(pid);
+          });
+        }
+
+        // 履歴ログに1行で分かりやすく記録
+        const resolvedActor = actorName
+          || (sourcePlayerId && gameState.players[sourcePlayerId]?.name)
+          || 'ホスト';
+        const targetLabel = (targetType === 'all') ? '全員' : '各対戦相手';
+        const logPrefix = (source === 'host') ? '[ホスト操作] ' : '';
+        addBulkLogItem(`${logPrefix}${resolvedActor} が ${targetLabel} に ${amount}点 ダメージを与えました`, formattedTime);
+
+        if (activeModalPlayerId) {
+          updatePlayerDetailModalUI();
+        }
+        refreshHostBulkModalIfOpen();
       } else if (message.type === 'update') {
         const { playerId, field, value, subPlayerId, source } = message;
         if (!gameState.players[playerId]) return;
@@ -313,6 +412,7 @@
           if (!isFromHost) {
             addLogItem(oldName, `プレイヤー名が 「${value}」 に変更されました。`, formattedTime);
           }
+          refreshHostBulkModalIfOpen();
         } 
         else if (field === 'poison') {
           const oldPoison = gameState.players[playerId].poison;
@@ -649,6 +749,32 @@
       logList.appendChild(li);
     }
 
+    function addBulkLogItem(text, time) {
+      const li = document.createElement('li');
+      li.className = 'log-item log-item-bulk';
+
+      const tagSpan = document.createElement('span');
+      tagSpan.className = 'log-bulk-tag';
+      tagSpan.textContent = '💥 全体ダメージ';
+
+      const textSpan = document.createElement('span');
+      textSpan.className = 'log-bulk-text';
+      textSpan.textContent = text;
+
+      const timeSpan = document.createElement('span');
+      timeSpan.className = 'log-bulk-time';
+      timeSpan.textContent = time;
+
+      li.append(tagSpan, textSpan, timeSpan);
+      logList.appendChild(li);
+
+      while (logList.children.length > 20) {
+        logList.removeChild(logList.firstChild);
+      }
+      const logPanel = document.querySelector('.log-panel');
+      if (logPanel) logPanel.scrollTop = logPanel.scrollHeight;
+    }
+
     // ==========================================
     // 親機（ホスト）からの直接操作および詳細モーダル制御
     // ==========================================
@@ -875,6 +1001,158 @@
       addLogItem(pName, `[ホスト操作] ${oppName} の統率者ダメージを ${oldDmg} から ${newDmg} に変更しました（ライフ: ${newLife}）。`, formattedTime);
 
       updatePlayerDetailModalUI();
+    }
+
+    // ==========================================
+    // ホスト用 全体ライフ操作（一括ダメージ）モーダル制御
+    // ==========================================
+    let hostBulkTarget = 'all'; // 'all' | 'opponents'
+    let hostBulkExcludePlayerId = 1;
+    let hostBulkAmount = 1;
+
+    function openHostBulkDamageModal() {
+      hostBulkTarget = 'all';
+      hostBulkExcludePlayerId = 1;
+      hostBulkAmount = 1;
+      syncHostBulkUI();
+      const backdrop = document.getElementById('hostBulkDamageModalBackdrop');
+      if (backdrop) backdrop.classList.add('active');
+    }
+
+    function closeHostBulkDamageModal(e) {
+      const backdrop = document.getElementById('hostBulkDamageModalBackdrop');
+      if (!backdrop) return;
+      if (e && e.target !== backdrop) return;
+      backdrop.classList.remove('active');
+    }
+
+    function refreshHostBulkModalIfOpen() {
+      const backdrop = document.getElementById('hostBulkDamageModalBackdrop');
+      if (!backdrop || !backdrop.classList.contains('active')) return;
+      const count = gameState.activePlayerCount || 4;
+      if (hostBulkExcludePlayerId > count || !gameState.players[hostBulkExcludePlayerId]) {
+        hostBulkExcludePlayerId = 1;
+      }
+      syncHostBulkUI();
+    }
+
+    function setHostBulkTarget(target) {
+      hostBulkTarget = (target === 'opponents') ? 'opponents' : 'all';
+      syncHostBulkUI();
+    }
+
+    function setHostBulkExcludePlayer(playerId) {
+      hostBulkExcludePlayerId = playerId;
+      syncHostBulkUI();
+    }
+
+    function setHostBulkAmount(amount) {
+      hostBulkAmount = Math.max(1, parseInt(amount, 10) || 1);
+      syncHostBulkUI();
+    }
+
+    function adjustHostBulkAmount(delta) {
+      hostBulkAmount = Math.max(1, hostBulkAmount + delta);
+      syncHostBulkUI();
+    }
+
+    function syncHostBulkUI() {
+      const allBtn = document.getElementById('hostTargetAllBtn');
+      const oppBtn = document.getElementById('hostTargetOpponentsBtn');
+      const excludeSection = document.getElementById('hostBulkExcludeSection');
+      const amountVal = document.getElementById('hostBulkAmountVal');
+      const applyBtn = document.getElementById('hostBulkApplyBtn');
+
+      if (allBtn) allBtn.classList.toggle('active', hostBulkTarget === 'all');
+      if (oppBtn) oppBtn.classList.toggle('active', hostBulkTarget === 'opponents');
+      if (excludeSection) excludeSection.style.display = (hostBulkTarget === 'opponents') ? 'flex' : 'none';
+      if (amountVal) amountVal.textContent = hostBulkAmount;
+      if (applyBtn) applyBtn.textContent = `適用（-${hostBulkAmount}点）`;
+
+      document.querySelectorAll('#hostBulkDamageModalBackdrop .bulk-quick-btn').forEach((btn) => {
+        const val = parseInt(btn.getAttribute('data-amount'), 10);
+        btn.classList.toggle('active', val === hostBulkAmount);
+      });
+
+      renderHostBulkExcludeChips();
+      updateHostBulkPreview();
+    }
+
+    function renderHostBulkExcludeChips() {
+      const container = document.getElementById('hostBulkPlayerChips');
+      if (!container) return;
+      container.innerHTML = '';
+
+      const count = gameState.activePlayerCount || 4;
+      for (let i = 1; i <= count; i++) {
+        const p = gameState.players[i];
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `bulk-player-chip${i === hostBulkExcludePlayerId ? ' active' : ''}`;
+        btn.textContent = p?.name || `Player ${i}`;
+        btn.onclick = () => setHostBulkExcludePlayer(i);
+        container.appendChild(btn);
+      }
+    }
+
+    function updateHostBulkPreview() {
+      const summaryEl = document.getElementById('hostBulkConfirmSummary');
+      const targetsEl = document.getElementById('hostBulkConfirmTargets');
+      if (!summaryEl || !targetsEl) return;
+
+      const count = gameState.activePlayerCount || 4;
+      const targetPlayers = [];
+      for (let i = 1; i <= count; i++) {
+        if (hostBulkTarget === 'opponents' && i === hostBulkExcludePlayerId) continue;
+        const p = gameState.players[i];
+        targetPlayers.push({
+          id: i,
+          name: p?.name || `Player ${i}`,
+          life: p ? p.life : 40
+        });
+      }
+
+      let targetHeading = `テーブル全員（${targetPlayers.length}人）`;
+      if (hostBulkTarget === 'opponents') {
+        const excludeName = gameState.players[hostBulkExcludePlayerId]?.name || `Player ${hostBulkExcludePlayerId}`;
+        targetHeading = `${excludeName} 以外の全員（${targetPlayers.length}人）`;
+      }
+
+      summaryEl.textContent = '';
+      const strongTarget = document.createElement('strong');
+      strongTarget.textContent = targetHeading;
+      const textMid = document.createTextNode(' に ');
+      const strongDmg = document.createElement('strong');
+      strongDmg.className = 'bulk-confirm-dmg';
+      strongDmg.textContent = `-${hostBulkAmount}点`;
+      const textEnd = document.createTextNode(' のダメージを与えます');
+      summaryEl.append(strongTarget, textMid, strongDmg, textEnd);
+
+      targetsEl.innerHTML = '';
+      targetPlayers.forEach((tp) => {
+        const afterLife = Math.max(0, tp.life - hostBulkAmount);
+        const chip = document.createElement('span');
+        chip.className = 'bulk-target-chip';
+        chip.textContent = `${tp.name} (${tp.life} → ${afterLife})`;
+        targetsEl.appendChild(chip);
+      });
+    }
+
+    function applyHostBulkDamage() {
+      if (!ws || ws.readyState !== WebSocket.OPEN) {
+        alert('サーバーに接続されていません。接続が回復してから再度お試しください。');
+        return;
+      }
+
+      ws.send(JSON.stringify({
+        type: 'bulk_damage',
+        amount: hostBulkAmount,
+        targetType: hostBulkTarget,
+        sourcePlayerId: hostBulkTarget === 'opponents' ? hostBulkExcludePlayerId : null,
+        source: 'host'
+      }));
+
+      closeHostBulkDamageModal();
     }
   </script>
 </body>

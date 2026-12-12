@@ -111,6 +111,12 @@
         <button class="pad-btn minus" onclick="changeLife(-5)">-5</button>
       </div>
 
+      <!-- 全体ダメージ（一括ライフロス）トリガー -->
+      <button type="button" class="btn-bulk-damage-trigger" onclick="openBulkDamageModal()">
+        <span class="bulk-trigger-main">💥 全体ダメージ</span>
+        <span class="bulk-trigger-sub">各対戦相手 / 全員に一括適用</span>
+      </button>
+
       <!-- 毒・統率者ダメージ操作（アコーディオン） -->
       <div class="accordion">
         <div class="accordion-header" id="accordionHeader" onclick="toggleAccordion()">
@@ -138,6 +144,61 @@
 
     <div style="text-align: center; margin-top: 1rem;">
       <a href="index.html" class="btn btn-secondary" style="width: auto; padding: 0.75rem 1.5rem;">エントランスに戻る</a>
+    </div>
+  </div>
+
+  <!-- 全体ダメージ操作パネル（モーダル/ドロワー） -->
+  <div id="bulkDamageModalBackdrop" class="bulk-modal-backdrop" onclick="closeBulkDamageModal(event)">
+    <div class="bulk-modal-sheet" onclick="event.stopPropagation()">
+      <div class="bulk-modal-header">
+        <div class="bulk-modal-title">💥 全体ダメージ</div>
+        <button type="button" class="bulk-modal-close" onclick="closeBulkDamageModal()">&times;</button>
+      </div>
+
+      <!-- 対象選択トグル -->
+      <div class="bulk-section">
+        <div class="bulk-section-label">対象を選択</div>
+        <div class="bulk-target-toggle" role="group" aria-label="ダメージ対象の選択">
+          <button type="button" id="clientTargetOpponentsBtn" class="bulk-toggle-btn active" onclick="setClientBulkTarget('opponents')">
+            ⚔️ 各対戦相手<span class="bulk-toggle-sub">（自分以外）</span>
+          </button>
+          <button type="button" id="clientTargetAllBtn" class="bulk-toggle-btn" onclick="setClientBulkTarget('all')">
+            🔥 全員<span class="bulk-toggle-sub">（自分含む）</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- ダメージ量設定 -->
+      <div class="bulk-section">
+        <div class="bulk-section-label">ダメージ量</div>
+        <div class="bulk-quick-grid">
+          <button type="button" class="bulk-quick-btn active" data-amount="1" onclick="setClientBulkAmount(1)">1</button>
+          <button type="button" class="bulk-quick-btn" data-amount="2" onclick="setClientBulkAmount(2)">2</button>
+          <button type="button" class="bulk-quick-btn" data-amount="3" onclick="setClientBulkAmount(3)">3</button>
+          <button type="button" class="bulk-quick-btn" data-amount="5" onclick="setClientBulkAmount(5)">5</button>
+        </div>
+        <div class="bulk-stepper">
+          <button type="button" class="bulk-stepper-btn" onclick="adjustClientBulkAmount(-1)" aria-label="ダメージを1減らす">-</button>
+          <div class="bulk-stepper-val-wrap">
+            <span class="bulk-stepper-sign">-</span>
+            <span id="clientBulkAmountVal" class="bulk-stepper-val">1</span>
+            <span class="bulk-stepper-unit">点</span>
+          </div>
+          <button type="button" class="bulk-stepper-btn" onclick="adjustClientBulkAmount(1)" aria-label="ダメージを1増やす">+</button>
+        </div>
+      </div>
+
+      <!-- 確認テキスト -->
+      <div class="bulk-confirm-box" id="clientBulkConfirmBox">
+        <div class="bulk-confirm-summary" id="clientBulkConfirmSummary"></div>
+        <div class="bulk-confirm-targets" id="clientBulkConfirmTargets"></div>
+      </div>
+
+      <!-- アクションボタン -->
+      <div class="bulk-modal-actions">
+        <button type="button" class="btn btn-secondary" onclick="closeBulkDamageModal()">キャンセル</button>
+        <button type="button" id="clientBulkApplyBtn" class="btn btn-bulk-apply" onclick="applyClientBulkDamage()">適用（-1点）</button>
+      </div>
     </div>
   </div>
 
@@ -391,6 +452,26 @@
 
         renderSelectionGrid();
         updateUI();
+        updateClientBulkPreview();
+      } else if (message.type === 'bulk_damage') {
+        const prevLife = (selectedPlayerId && gameState.players[selectedPlayerId])
+          ? gameState.players[selectedPlayerId].life
+          : null;
+        if (message.state) {
+          gameState = message.state;
+        }
+        updateUI();
+        updateClientBulkPreview();
+
+        // 自分が対象に含まれていてライフが減少した場合にアニメーション表示
+        if (selectedPlayerId && Array.isArray(message.affectedPlayerIds) && message.affectedPlayerIds.includes(selectedPlayerId)) {
+          const newLife = gameState.players[selectedPlayerId]?.life;
+          if (prevLife !== null && newLife !== undefined && newLife < prevLife) {
+            lifeDisplay.classList.remove('life-up', 'life-down');
+            void lifeDisplay.offsetWidth;
+            lifeDisplay.classList.add('life-down');
+          }
+        }
       } else if (message.type === 'update') {
         const { playerId, field, value, subPlayerId } = message;
         if (!gameState.players[playerId]) return;
@@ -406,6 +487,7 @@
             if (labelEl) labelEl.textContent = `vs ${value}`;
           }
           renderSelectionGrid();
+          updateClientBulkPreview();
         } else if (field === 'poison') {
           gameState.players[playerId].poison = value;
         } else if (field === 'commanderTax') {
@@ -821,6 +903,121 @@
       } else {
         arrow.style.transform = '';
       }
+    }
+
+    // ==========================================
+    // 全体ダメージ（一括ライフロス）モーダル制御
+    // ==========================================
+    let clientBulkTarget = 'opponents'; // デフォルト: 各対戦相手（自分以外）
+    let clientBulkAmount = 1;
+
+    function openBulkDamageModal() {
+      if (!selectedPlayerId) return;
+      clientBulkTarget = 'opponents';
+      clientBulkAmount = 1;
+      syncClientBulkUI();
+      const backdrop = document.getElementById('bulkDamageModalBackdrop');
+      if (backdrop) backdrop.classList.add('active');
+    }
+
+    function closeBulkDamageModal(e) {
+      const backdrop = document.getElementById('bulkDamageModalBackdrop');
+      if (!backdrop) return;
+      if (e && e.target !== backdrop) return;
+      backdrop.classList.remove('active');
+    }
+
+    function setClientBulkTarget(target) {
+      clientBulkTarget = (target === 'all') ? 'all' : 'opponents';
+      syncClientBulkUI();
+    }
+
+    function setClientBulkAmount(amount) {
+      clientBulkAmount = Math.max(1, parseInt(amount, 10) || 1);
+      syncClientBulkUI();
+    }
+
+    function adjustClientBulkAmount(delta) {
+      clientBulkAmount = Math.max(1, clientBulkAmount + delta);
+      syncClientBulkUI();
+    }
+
+    function syncClientBulkUI() {
+      const oppBtn = document.getElementById('clientTargetOpponentsBtn');
+      const allBtn = document.getElementById('clientTargetAllBtn');
+      const amountVal = document.getElementById('clientBulkAmountVal');
+      const applyBtn = document.getElementById('clientBulkApplyBtn');
+
+      if (oppBtn) oppBtn.classList.toggle('active', clientBulkTarget === 'opponents');
+      if (allBtn) allBtn.classList.toggle('active', clientBulkTarget === 'all');
+      if (amountVal) amountVal.textContent = clientBulkAmount;
+      if (applyBtn) applyBtn.textContent = `適用（-${clientBulkAmount}点）`;
+
+      document.querySelectorAll('#bulkDamageModalBackdrop .bulk-quick-btn').forEach((btn) => {
+        const val = parseInt(btn.getAttribute('data-amount'), 10);
+        btn.classList.toggle('active', val === clientBulkAmount);
+      });
+
+      updateClientBulkPreview();
+    }
+
+    function updateClientBulkPreview() {
+      const summaryEl = document.getElementById('clientBulkConfirmSummary');
+      const targetsEl = document.getElementById('clientBulkConfirmTargets');
+      if (!summaryEl || !targetsEl || !selectedPlayerId) return;
+
+      const count = gameState.activePlayerCount || 4;
+      const targetPlayers = [];
+      for (let i = 1; i <= count; i++) {
+        if (clientBulkTarget === 'opponents' && i === selectedPlayerId) continue;
+        const p = gameState.players[i];
+        targetPlayers.push({
+          id: i,
+          name: p?.name || `Player ${i}`,
+          life: p ? p.life : 40
+        });
+      }
+
+      const targetHeading = clientBulkTarget === 'all'
+        ? `全員（自分含む ${targetPlayers.length}人）`
+        : `各対戦相手（自分以外 ${targetPlayers.length}人）`;
+
+      summaryEl.textContent = '';
+      const strongTarget = document.createElement('strong');
+      strongTarget.textContent = targetHeading;
+      const textMid = document.createTextNode(' に ');
+      const strongDmg = document.createElement('strong');
+      strongDmg.className = 'bulk-confirm-dmg';
+      strongDmg.textContent = `-${clientBulkAmount}点`;
+      const textEnd = document.createTextNode(' のダメージを与えます');
+      summaryEl.append(strongTarget, textMid, strongDmg, textEnd);
+
+      targetsEl.innerHTML = '';
+      targetPlayers.forEach((tp) => {
+        const afterLife = Math.max(0, tp.life - clientBulkAmount);
+        const chip = document.createElement('span');
+        chip.className = 'bulk-target-chip';
+        chip.textContent = `${tp.name} (${tp.life} → ${afterLife})`;
+        targetsEl.appendChild(chip);
+      });
+    }
+
+    function applyClientBulkDamage() {
+      if (!selectedPlayerId) return;
+      if (!ws || ws.readyState !== WebSocket.OPEN) {
+        alert('サーバーに接続されていません。接続が回復してから再度お試しください。');
+        return;
+      }
+
+      ws.send(JSON.stringify({
+        type: 'bulk_damage',
+        amount: clientBulkAmount,
+        targetType: clientBulkTarget,
+        sourcePlayerId: selectedPlayerId,
+        source: 'client'
+      }));
+
+      closeBulkDamageModal();
     }
 
     // 初回起動

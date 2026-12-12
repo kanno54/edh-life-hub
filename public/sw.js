@@ -1,4 +1,4 @@
-const CACHE_NAME = 'edh-hub-v1';
+const CACHE_NAME = 'edh-hub-v2';
 const PRECACHE_ASSETS = [
   './',
   './index.html',
